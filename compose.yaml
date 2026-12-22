@@ -1,0 +1,28 @@
+services:
+  app:
+    build: .
+    image: auto-shorts-pipeline:local
+    ports:
+      - "127.0.0.1:8501:8501"
+    env_file: .env
+    environment:
+      WHISPER_CACHE_DIR: /app/.cache/whisper
+    volumes:
+      - ./input:/app/input
+      - ./output:/app/output
+      - ./credentials:/app/credentials
+      - whisper_cache:/app/.cache/whisper
+    init: true
+    restart: unless-stopped
+    # GPU: requires a CUDA 12 + cuDNN 9 image containing Python 3.11,
+    # NVIDIA Container Toolkit, WHISPER_DEVICE=cuda and COMPUTE_TYPE=float16.
+    # The default CPU image does NOT include CUDA/cuDNN libraries.
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+volumes:
+  whisper_cache:
