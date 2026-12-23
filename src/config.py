@@ -4,6 +4,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from src.network import configure_network_trust
+
 ROOT = Path(__file__).resolve().parent.parent
 WHISPER_MODELS = ("small", "medium", "large-v3")
 PRIVACIES = ("private", "unlisted", "public")
@@ -45,6 +47,7 @@ class Settings:
     @classmethod
     def load(cls):
         load_dotenv(ROOT / ".env")
+        configure_network_trust(ROOT)
         cookies = os.getenv("YTDLP_COOKIES_FILE", "")
         return cls(
             gemini_api_key=os.getenv("GEMINI_API_KEY", ""),

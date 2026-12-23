@@ -13,6 +13,7 @@ def test_home_and_invalid_form_do_not_crash():
     assert not app.exception
     assert len(app.tabs) == 2
     assert any(widget.label == "Modelo Whisper" for widget in app.selectbox)
+    assert [widget.label for widget in app.text_input] == ["Link do vídeo"]
     app.button[0].click().run(timeout=30)
     assert not app.exception
     assert len(app.error) >= 1

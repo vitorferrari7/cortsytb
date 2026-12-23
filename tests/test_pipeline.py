@@ -16,14 +16,14 @@ def environment(tmp_path, monkeypatch):
         gemini_api_key="test-secret", input_dir=tmp_path / "input", output_dir=tmp_path / "output"
     )
     monkeypatch.setattr(pipeline, "require_ffmpeg", lambda: None)
-    monkeypatch.setattr(
-        pipeline,
-        "download_video",
-        lambda *args: (
-            tmp_path / "video.mp4",
-            {"title": "Teste", "url": "https://youtu.be/test"},
-        ),
-    )
+
+    def download(url, folder, config):
+        video = folder / "source.mp4"
+        video.write_bytes(b"source")
+        (folder / "audio.wav").write_bytes(b"audio")
+        return video, {"title": "Teste", "url": url}
+
+    monkeypatch.setattr(pipeline, "download_video", download)
     monkeypatch.setattr(
         pipeline,
         "probe",
@@ -63,6 +63,9 @@ def test_pipeline_persists_results_and_partial_count_warning(environment):
     assert (folder / "transcript.json").is_file()
     assert (folder / "selection.json").is_file()
     assert "test-secret" not in (folder / "manifest.json").read_text()
+    assert manifest["source_files_cleaned"] is True
+    assert list(environment.input_dir.iterdir()) == []
+    assert (folder / "clip_01.mp4").is_file()
 
 
 def test_failure_preserves_report_and_releases_lock(environment, monkeypatch):
@@ -74,6 +77,8 @@ def test_failure_preserves_report_and_releases_lock(environment, monkeypatch):
     assert manifest["error"] == "bad [oculta]"
     assert (error.value.folder / "transcript.json").exists()
     assert not pipeline._PIPELINE_LOCK.locked()
+    assert manifest["source_files_cleaned"] is True
+    assert list(environment.input_dir.iterdir()) == []
 
 
 def test_missing_key_fails_before_downloading(environment, monkeypatch):
@@ -108,3 +113,36 @@ def test_partial_clips_remain_after_second_render_fails(environment, monkeypatch
     manifest = json.loads((error.value.folder / "manifest.json").read_text(encoding="utf-8"))
     assert len(manifest["clips"]) == 1
     assert (error.value.folder / manifest["clips"][0]["video"]).exists()
+    assert list(environment.input_dir.iterdir()) == []
+
+
+def test_partial_download_is_removed_on_failure(environment, monkeypatch):
+    def broken_download(url, folder, settings):
+        (folder / "source.mp4.part").write_bytes(b"unfinished")
+        raise RuntimeError("download failed")
+
+    monkeypatch.setattr(pipeline, "download_video", broken_download)
+    with pytest.raises(pipeline.JobError) as error:
+        pipeline.run_pipeline("https://youtu.be/test", 1, environment)
+    assert pipeline.read_manifest(error.value.folder)["source_files_cleaned"] is True
+    assert list(environment.input_dir.iterdir()) == []
+
+
+def test_interrupt_removes_source_and_preserves_other_jobs(environment, monkeypatch):
+    other = environment.input_dir / "another_job"
+    other.mkdir(parents=True)
+    (other / "source.mp4").write_bytes(b"keep")
+    monkeypatch.setattr(pipeline, "transcribe", Mock(side_effect=KeyboardInterrupt))
+    with pytest.raises(KeyboardInterrupt):
+        pipeline.run_pipeline("https://youtu.be/test", 1, environment)
+    assert list(environment.input_dir.iterdir()) == [other]
+    assert (other / "source.mp4").read_bytes() == b"keep"
+
+
+def test_cleanup_failure_preserves_success_and_warns(environment, monkeypatch):
+    monkeypatch.setattr(pipeline.shutil, "rmtree", Mock(side_effect=PermissionError("busy")))
+    folder = pipeline.run_pipeline("https://youtu.be/test", 1, environment)
+    manifest = pipeline.read_manifest(folder)
+    assert manifest["status"] == "completed"
+    assert manifest["source_files_cleaned"] is False
+    assert any("temporários" in warning for warning in manifest["warnings"])

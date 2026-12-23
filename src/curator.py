@@ -45,7 +45,7 @@ def curate(transcript: Transcript, count: int, settings: Settings, progress=None
     from google.genai import errors, types
 
     if not settings.gemini_api_key.strip():
-        raise ValueError("Configure GEMINI_API_KEY no .env ou no painel.")
+        raise ValueError("Configure GEMINI_API_KEY no .env.")
     if not 1 <= count <= 10:
         raise ValueError("Escolha entre 1 e 10 cortes.")
     candidates = []

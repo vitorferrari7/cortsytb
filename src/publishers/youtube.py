@@ -73,7 +73,14 @@ def upload_video(
             "privacy": privacy,
             "started_at": datetime.now(UTC).isoformat(),
         }
-        youtube = build("youtube", "v3", credentials=credentials, cache_discovery=False)
+        import httplib2
+        from google_auth_httplib2 import AuthorizedHttp
+
+        transport = AuthorizedHttp(
+            credentials,
+            http=httplib2.Http(ca_certs=os.getenv("REQUESTS_CA_BUNDLE"), timeout=120),
+        )
+        youtube = build("youtube", "v3", http=transport, cache_discovery=False)
         try:
             request = youtube.videos().insert(
                 part="snippet,status",

@@ -19,7 +19,9 @@ docker compose logs -f app
 docker compose down
 ```
 
-O volume `whisper_cache` preserva os modelos. `input/`, `output/` e `credentials/` ficam no computador. `docker compose down -v` também exclui o cache dos modelos. Os vídeos não são apagados automaticamente: remova as pastas de execuções antigas quando precisar liberar espaço.
+O volume `whisper_cache` preserva os modelos. O vídeo original e o WAV ficam temporariamente em `input/<id>/` e são apagados ao finalizar a execução, inclusive em caso de erro ou interrupção pelo terminal. Os cortes, legendas e relatórios em `output/` permanecem disponíveis no histórico; remova execuções antigas quando precisar liberar espaço. `credentials/` guarda a autorização do canal. `docker compose down -v` também exclui o cache dos modelos. Se o processo for encerrado à força ou o computador desligar durante uma execução, pode ser necessário remover seus temporários manualmente. Falhas de limpeza são informadas no relatório.
+
+A chave Gemini é lida exclusivamente de `GEMINI_API_KEY` no `.env`; não existe campo de chave na interface. Depois de editar o `.env`, aplique as mudanças com `docker compose up -d --force-recreate`.
 
 O serviço é exposto apenas em `127.0.0.1`. A aplicação foi feita para uso local; para hospedagem compartilhada, adicione autenticação, isolamento por usuário e uma fila de tarefas antes de expor a porta na rede.
 
@@ -78,7 +80,7 @@ Cada envio grava `clip_XX.youtube.json`. Um recibo confirmado impede reenvios. S
 
 | Variável | Padrão | Finalidade |
 | --- | --- | --- |
-| `GEMINI_API_KEY` | vazia | Obrigatória para selecionar cortes; também pode ser informada na UI |
+| `GEMINI_API_KEY` | vazia | Obrigatória para selecionar cortes; configurada pelo `.env` |
 | `GEMINI_MODEL` | `gemini-2.5-flash` | Modelo de curadoria com structured outputs |
 | `WHISPER_MODEL` | `small` | `small`, `medium` ou `large-v3` |
 | `WHISPER_LANGUAGE` | `pt` | Idioma da fala; `auto` detecta automaticamente |
@@ -91,6 +93,7 @@ Cada envio grava `clip_XX.youtube.json`. Um recibo confirmado impede reenvios. S
 | `MAX_VIDEO_MINUTES` | `180` | Limite de duração do vídeo de entrada |
 | `FFMPEG_TIMEOUT_SECONDS` | `1800` | Tempo limite por extração/renderização |
 | `YTDLP_COOKIES_FILE` | vazia | Arquivo Netscape de cookies para conteúdo ao qual você tem acesso |
+| `EXTRA_CA_CERTS` | automática | PEM de autoridades adicionais; usa `credentials/network-ca.pem` se existir |
 
 Os modelos Whisper são baixados no primeiro uso. `large-v3` pode exigir vários GB de memória e tempo significativo em CPU. Comece com `small`. Vídeos ao vivo, playlists completas e vídeos com menos de 25 segundos não são processados. Downloads são limitados a 1080p.
 
@@ -117,7 +120,7 @@ src/
     youtube.py           OAuth, upload retomável e recibos
     tiktok.py            Interface de extensão da Content Posting API
 auth_youtube.py          Autorização inicial por loopback OAuth
-input/<id>/              Vídeo original e áudio WAV
+input/<id>/              Vídeo original e WAV temporários, apagados ao finalizar
 output/<id>/             MP4, SRT, transcript.json, selection.json, manifest.json
 ```
 
@@ -126,6 +129,21 @@ As legendas usam timestamps de palavras, agrupadas em até seis palavras/2,5 seg
 Transcrições longas são divididas em janelas com sobreposição de contexto. A seleção final ordena por potencial de retenção e remove sobreposições e tempos inválidos. A qualidade editorial depende da fala e do Gemini; a pontuação é uma estimativa do modelo. Se houver menos trechos válidos que o solicitado, o relatório informa a quantidade obtida.
 
 A transcrição roda localmente; seu texto é enviado à API Gemini para a curadoria. O vídeo somente é enviado ao YouTube quando o upload é solicitado. Use fontes que você tenha autorização para processar/publicar.
+
+### Erro de certificado HTTPS (Fortinet, proxy ou antivírus)
+
+Se aparecer `CERTIFICATE_VERIFY_FAILED`, a rede pode usar uma autoridade reconhecida pelo Windows, mas ausente no container. No Windows, execute na pasta do projeto:
+
+```powershell
+.\scripts\export-network-ca.ps1
+docker compose up --build -d --force-recreate
+```
+
+O script primeiro valida o HTTPS com o Windows e confirma a raiz no repositório de autoridades confiáveis; depois exporta somente os certificados públicos da cadeia para `credentials/network-ca.pem`. Nenhuma chave privada é exportada. Esse arquivo é local, ignorado pelo Git e compartilhado com o container pelo volume existente. A aplicação combina essas autoridades com o bundle padrão e mantém a validação de certificados ativa, tanto para downloads quanto para APIs.
+
+Em outros sistemas, forneça o PEM da autoridade confiável da sua rede em `EXTRA_CA_CERTS`. Não coloque certificados de máquinas/rede no repositório. Consulte a [documentação de autoridades certificadoras do Docker](https://docs.docker.com/engine/network/ca-certs/).
+
+Se a conexão HTTPS passar e o servidor responder **HTTP 403**, confira a política de acesso da rede e a disponibilidade do vídeo. Uma página de bloqueio de proxy/firewall exige revisão pela TI; corrigir o certificado não libera sites bloqueados por política.
 
 TikTok é uma extensão deliberadamente não implementada: o módulo lança `NotImplementedError`, sem simular uma publicação. Para integrar, implemente o protocolo `TikTokPublisher` com a API oficial e suas credenciais/aprovações.
 

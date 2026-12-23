@@ -1,4 +1,5 @@
 import json
+import shutil
 import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -62,6 +63,7 @@ def _run_job(url: str, count: int, settings: Settings, progress) -> Path:
         "requested_clips": count,
         "clips": [],
         "warnings": [],
+        "source_files_cleaned": False,
         "settings": {
             "whisper_model": settings.whisper_model,
             "language": settings.language,
@@ -75,9 +77,13 @@ def _run_job(url: str, count: int, settings: Settings, progress) -> Path:
         if progress:
             progress(message, fraction)
 
+    source_dir = settings.input_dir / job_id
+    owns_source_dir = False
     try:
         report("Baixando vídeo", 0.05)
-        source_dir = settings.input_dir / job_id
+        settings.input_dir.mkdir(parents=True, exist_ok=True)
+        source_dir.mkdir(exist_ok=False)
+        owns_source_dir = True
         video, metadata = download_video(url, source_dir, settings)
         manifest["source"] = metadata
         media = probe(video)
@@ -134,6 +140,24 @@ def _run_job(url: str, count: int, settings: Settings, progress) -> Path:
         manifest["error"] = message
         write_json(folder / "manifest.json", manifest)
         raise JobError(message, folder) from exc
+    finally:
+        if owns_source_dir:
+            try:
+                # Only this job's directory may be removed, never the input root or a link.
+                if (
+                    source_dir.is_symlink()
+                    or source_dir.resolve().parent != settings.input_dir.resolve()
+                ):
+                    raise ValueError("Pasta temporária fora do diretório input.")
+                if source_dir.exists():
+                    shutil.rmtree(source_dir)
+                manifest["source_files_cleaned"] = True
+            except (OSError, ValueError):
+                manifest["warnings"].append(
+                    "Não foi possível apagar os arquivos temporários. "
+                    f"Remova manualmente a pasta input/{job_id} quando ela não estiver em uso."
+                )
+            write_json(folder / "manifest.json", manifest)
 
 
 def read_manifest(folder: Path) -> dict:

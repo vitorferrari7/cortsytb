@@ -8,3 +8,4 @@ google-auth-oauthlib>=1.2,<2
 google-auth-httplib2>=0.2,<1
 python-dotenv>=1.0,<2
 filelock>=3.16,<4
+certifi>=2025.1.31

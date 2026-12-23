@@ -53,12 +53,6 @@ with st.sidebar:
     count = st.slider("Quantidade de cortes", 1, 10, 3)
     st.caption("25–60 segundos por corte • 1080 × 1920")
     st.divider()
-    key = st.text_input(
-        "Chave Gemini (opcional)", type="password", help="Se vazio, usa GEMINI_API_KEY do .env."
-    )
-    st.caption(
-        "Chave Gemini informada" if key or base.gemini_api_key else "Configure sua chave Gemini"
-    )
     st.caption(f"Modelo de curadoria: {base.gemini_model}")
     st.divider()
     st.markdown("**Publicação no YouTube**")
@@ -70,7 +64,7 @@ with st.sidebar:
     )
     st.caption(f"Whisper: {base.device} / {base.compute_type}")
 
-settings = replace(base, whisper_model=model, gemini_api_key=key or base.gemini_api_key)
+settings = replace(base, whisper_model=model)
 st.markdown('<div class="eyebrow">DO VÍDEO LONGO AO PRÓXIMO SHORT</div>', unsafe_allow_html=True)
 st.markdown(
     '<div class="hero">Grandes conversas.<br><span>Cortes que ficam.</span></div>',
@@ -221,7 +215,8 @@ with studio:
     else:
         st.info(
             "Cole um link para começar. O primeiro uso pode levar alguns minutos para baixar "
-            "o modelo de transcrição. Os arquivos ficam salvos neste computador."
+            "o modelo de transcrição. Os cortes ficam salvos; vídeo original e áudio "
+            "temporário são apagados ao finalizar."
         )
 
 with library:
